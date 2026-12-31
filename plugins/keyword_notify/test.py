@@ -46,6 +46,17 @@ def test_keyword_notify():
     said("hello", author={"id": "41", "bot": True})
     assert notes == ["carol wrote: hello", "alice wrote: hi", "alice wrote Phoenix: the phoenix"], notes
 
+    set_setting(N, "highlight", True)
+    kn.known_user = lambda uid: {"id": uid, "username": "me"}
+    notes.clear()
+    msg = {"id": "77", "channel_id": "9", "content": "hi", "author": {"id": "41"}, "mentions": []}
+    assert kn.on_dispatch("MESSAGE_CREATE", msg) and msg["mentions"][0]["id"] == ME and notes == []
+    edit = {"id": "77", "mentions": []}
+    assert kn.on_dispatch("MESSAGE_UPDATE", edit) and edit["mentions"]
+    other = {"id": "78", "channel_id": "9", "content": "hi", "author": {"id": "44"}, "mentions": []}
+    assert not kn.on_dispatch("MESSAGE_CREATE", other) and other["mentions"] == []
+    set_setting(N, "highlight", False)
+
     oncord_api.save_config(N, {"keywords": ["old", "c++"], "words": "new"})
     assert kn.keywords() == ["old", "c++", "new"]
     assert oncord_api.config(N) == {"words": "old, c++, new"}

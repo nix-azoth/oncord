@@ -2,10 +2,11 @@
 """Shows a notice when someone else's message has one of your keywords, or is from someone you listed."""
 
 import re
+from collections import deque
 
 import blocked_people
 import oncord_guilds
-from oncord_api import ONCORD_USER_ID, config, define_settings, my_id, notify, save_config, who
+from oncord_api import ONCORD_USER_ID, config, define_settings, known_user, messages_in, my_id, notify, save_config, who
 
 NAME = "KeywordNotify"
 DESCRIPTION = "Tells you when someone writes one of your keywords"
@@ -27,6 +28,12 @@ SETTINGS = define_settings(
             "label": "People",
             "description": "User IDs or usernames whose every message notifies you, separated by commas",
             "default": "",
+        },
+        "highlight": {
+            "type": "bool",
+            "label": "Mark as a mention",
+            "description": "Highlights those messages and lets Discord notify you, instead of oncord's notice. Only on this PC",
+            "default": True,
         },
     },
 )
@@ -63,17 +70,40 @@ def listed(author):
     return bool(people & {str(author.get(key) or "").lower() for key in ("id", "username")})
 
 
-EVENTS = ("MESSAGE_CREATE",)
+marked = deque(maxlen=500)  # ids, so that edits and reloaded history keep the highlight
+
+
+def mark(msg):
+    """Adds you to the mentions of this PC's copy. True if it changed."""
+    me = known_user(my_id())
+    mentions = msg.get("mentions") or []
+    if not me or any(str(u.get("id")) == str(my_id()) for u in mentions):
+        return False
+    msg["mentions"] = [*mentions, me]
+    return True
+
+
+def on_response(req, data):
+    changed = [mark(m) for m in messages_in(data=data, path=req.oncord_path) if m.get("id") in marked]
+    return any(changed)
+
+
+EVENTS = ("MESSAGE_CREATE", "MESSAGE_UPDATE")
 
 
 def on_dispatch(event, data):
-    if event != "MESSAGE_CREATE" or not isinstance(data, dict):
+    if event not in EVENTS or not isinstance(data, dict):
         return False
+    if event == "MESSAGE_UPDATE":
+        return data.get("id") in marked and "mentions" in data and mark(data)
     author = data.get("author") or {}
     if author.get("id") in (my_id(), ONCORD_USER_ID) or author.get("bot") or blocked_people.wrote(data):
         return False
     found = hits(data.get("content") or "", keywords())
     if found or listed(author):
+        if SETTINGS.store.highlight and mark(data):
+            marked.append(data.get("id"))
+            return True
         text = (data.get("content") or "").replace("\n", " ")
         if len(text) > 300:
             text = text[:300] + "…"
