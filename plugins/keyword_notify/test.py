@@ -50,12 +50,35 @@ def test_keyword_notify():
     kn.known_user = lambda uid: {"id": uid, "username": "me"}
     notes.clear()
     msg = {"id": "77", "channel_id": "9", "content": "hi", "author": {"id": "41"}, "mentions": []}
-    assert kn.on_dispatch("MESSAGE_CREATE", msg) and msg["mentions"][0]["id"] == ME and notes == []
+    assert kn.on_dispatch("MESSAGE_CREATE", msg) and msg["mentions"][0]["id"] == ME and len(notes) == 1
     edit = {"id": "77", "mentions": []}
     assert kn.on_dispatch("MESSAGE_UPDATE", edit) and edit["mentions"]
     other = {"id": "78", "channel_id": "9", "content": "hi", "author": {"id": "44"}, "mentions": []}
     assert not kn.on_dispatch("MESSAGE_CREATE", other) and other["mentions"] == []
     set_setting(N, "highlight", False)
+
+    toasts = []
+    kn.toast = lambda notice, data: toasts.append(notice)
+    set_setting(N, "desktop", True)
+    notes.clear()
+    said("yo", author={"id": "41", "username": "carol"})
+    assert toasts == ["carol wrote: yo"] and notes == [], (toasts, notes)
+    set_setting(N, "desktop", False)
+    shown = kn.card(
+        {"id": "5", "channel_id": "9", "content": "a", "author": {"id": "41", "username": "carol", "avatar": "ab12"}}
+    )
+    assert shown["KN_TITLE"] == "carol" and shown["KN_LINK"] == "discord://-/channels/@me/9/5", shown
+    assert shown["KN_AVATAR"].endswith("/41/ab12.png?size=128"), shown
+    photo = {
+        "filename": "a.webp",
+        "content_type": "image/webp",
+        "width": 1456,
+        "height": 720,
+        "proxy_url": "https://media.discordapp.net/attachments/1/2/a.webp?ex=1",
+    }
+    shown = kn.card({"id": "6", "channel_id": "9", "content": "", "author": {"id": "41"}, "attachments": [photo]})
+    assert shown["KN_TEXT"] == "a.webp" and shown["KN_IMAGE"].endswith("&width=728&height=360&format=png"), shown
+    assert kn.picture_of([dict(photo, filename="SPOILER_a.webp")]) == ("", "")
 
     oncord_api.save_config(N, {"keywords": ["old", "c++"], "words": "new"})
     assert kn.keywords() == ["old", "c++", "new"]
